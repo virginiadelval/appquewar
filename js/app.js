@@ -26,6 +26,7 @@
     const config = window.QUEWAR_CONFIG || {};
     const webAppUrl = String(config.gasWebAppUrl || '').trim();
     const allowedOrigins = new Set(['https://script.google.com', 'https://script.googleusercontent.com']);
+    const dynamicAppsScriptOrigin = /^https:\/\/[a-z0-9-]+-script\.googleusercontent\.com$/i;
     const pending = new Map();
     let nextRequestId = 0;
     let bridgeOrigin = '';
@@ -73,8 +74,12 @@
       return false;
     }
 
+    function isAllowedBridgeOrigin(origin) {
+      return allowedOrigins.has(origin) || dynamicAppsScriptOrigin.test(origin);
+    }
+
     function handleMessage(event) {
-      if (!allowedOrigins.has(event.origin)) return;
+      if (!isAllowedBridgeOrigin(event.origin)) return;
 
       const message = event.data;
       if (message && message.type === 'QUEWAR_GAS_BRIDGE_READY') {
