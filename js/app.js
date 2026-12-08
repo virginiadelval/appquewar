@@ -2,8 +2,10 @@
   'use strict';
 
   const LOCAL_STORAGE_KEY = 'quewar_calc_v1';
+  const DEMO_STORAGE_KEY = 'quewar_demo_calc_v1';
   const AUTH_TOKEN_KEY = 'quewar_auth_token_v1';
   const BACKUP_PREFIX = 'QUEWAR1:';
+  const DEMO_MODE = new URLSearchParams(window.location.search).get('demo') === '1';
   const IS_APPS_SCRIPT = (typeof google !== 'undefined' && google.script && google.script.run);
   const GAS_METHODS = new Set([
     'getAuthStatus', 'setupFirstAdmin', 'login', 'getCurrentUser', 'logout',
@@ -15,8 +17,8 @@
     'exportBackupToDrive', 'exportCsvToDrive'
   ]);
   const ORDER_USER_TABS = new Set(['pedidos', 'calendario', 'mis-pedidos']);
-  const gasBridge = createGasBridge();
-  const HAS_REMOTE_BACKEND = IS_APPS_SCRIPT || gasBridge.configured;
+  const gasBridge = DEMO_MODE ? null : createGasBridge();
+  const HAS_REMOTE_BACKEND = !DEMO_MODE && (IS_APPS_SCRIPT || gasBridge.configured);
   let authToken = '';
   let currentUser = null;
 
@@ -129,6 +131,7 @@
   }
 
   function callAppsScript(method, ...args) {
+    if (DEMO_MODE) return Promise.reject(new Error('Apps Script está deshabilitado en el modo demostración.'));
     if (!GAS_METHODS.has(method)) return Promise.reject(new Error('Operación de Apps Script no permitida.'));
     if (AUTH_REQUIRED_METHODS.has(method)) {
       if (!authToken) return Promise.reject(new Error('Inicia sesión para continuar.'));
@@ -1952,7 +1955,29 @@
     document.body.classList.remove('auth-locked');
   }
 
+  async function enterDemoApp() {
+    currentUser = { firstName: 'Modo', lastName: 'demostración', role: 'admin' };
+    await loadInitialState();
+    document.getElementById('userProfile').hidden = true;
+    document.getElementById('btnManageUsers').hidden = true;
+    document.getElementById('btnDrive').hidden = true;
+    document.getElementById('authScreen').hidden = true;
+    document.body.classList.remove('auth-locked');
+  }
+
   async function initializeAuthentication() {
+    if (DEMO_MODE) {
+      try {
+        await enterDemoApp();
+      } catch (error) {
+        console.error('No se pudo iniciar la demostración local:', error);
+        setAuthMode('login');
+        document.getElementById('authLoginForm').hidden = true;
+        setAuthError(error.message || 'No se pudo iniciar la demostración local.');
+      }
+      return;
+    }
+
     const loginForm = document.getElementById('authLoginForm');
     const setupForm = document.getElementById('authSetupForm');
 
@@ -2143,6 +2168,24 @@
 
   // Persistence (authenticated Apps Script backend)
   function persistState(immediate = false) {
+    if (DEMO_MODE) {
+      clearTimeout(saveTimer);
+      const saveDemoState = () => {
+        try {
+          localStorage.setItem(DEMO_STORAGE_KEY, JSON.stringify(state));
+          updateSyncPill('local', '🧪 Demo local · guardada en este navegador');
+        } catch (error) {
+          console.error('Error al guardar los datos locales de la demostración:', error);
+          updateSyncPill('err', '⚠️ Error al guardar la demo');
+          showToast('No se pudieron guardar los cambios de la demo en este navegador.');
+        }
+      };
+
+      if (immediate) saveDemoState();
+      else saveTimer = setTimeout(saveDemoState, 700);
+      return;
+    }
+
     if (!HAS_REMOTE_BACKEND || !authToken) {
       updateSyncPill('err', '⚠️ Inicia sesión para guardar');
       return;
@@ -2186,6 +2229,30 @@
   }
 
   async function loadInitialState() {
+    if (DEMO_MODE) {
+      const savedDemoState = localStorage.getItem(DEMO_STORAGE_KEY);
+      if (savedDemoState) {
+        let parsedDemoState;
+        try {
+          parsedDemoState = JSON.parse(savedDemoState);
+        } catch (error) {
+          console.error('No se pudieron leer los datos locales de la demostración:', error);
+          throw new Error('Los datos guardados de la demo están dañados. Borra los datos del sitio y vuelve a abrir el enlace.');
+        }
+        if (!parsedDemoState || typeof parsedDemoState !== 'object' || Array.isArray(parsedDemoState)) {
+          throw new Error('Los datos guardados de la demo no tienen un formato válido.');
+        }
+        state = mergeDefaults(parsedDemoState, 'admin');
+      } else {
+        state = createDefaultState();
+      }
+
+      syncCheckedPending();
+      renderAll();
+      updateSyncPill('local', '🧪 Demo local · no sincroniza con Drive');
+      return;
+    }
+
     if (!HAS_REMOTE_BACKEND) {
       throw new Error('Configura primero la conexión segura con Apps Script.');
     }
