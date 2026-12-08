@@ -27,6 +27,7 @@
     const pending = new Map();
     let nextRequestId = 0;
     let bridgeOrigin = '';
+    let bridgeWindow = null;
     let resolveReady;
     let rejectReady;
     let readyTimer;
@@ -60,17 +61,30 @@
     frame.hidden = true;
     frame.title = 'Conexión privada con Google Drive';
 
+    function isBridgeFrame(source) {
+      let current = source;
+      for (let depth = 0; current && depth < 8; depth += 1) {
+        if (current === frame.contentWindow) return true;
+        if (current.parent === current) return false;
+        current = current.parent;
+      }
+      return false;
+    }
+
     function handleMessage(event) {
-      if (event.source !== frame.contentWindow || !allowedOrigins.has(event.origin)) return;
+      if (!allowedOrigins.has(event.origin)) return;
 
       const message = event.data;
       if (message && message.type === 'QUEWAR_GAS_BRIDGE_READY') {
+        if (!isBridgeFrame(event.source)) return;
+        bridgeWindow = event.source;
         bridgeOrigin = event.origin;
         clearTimeout(readyTimer);
         resolveReady();
         return;
       }
 
+      if (event.source !== bridgeWindow) return;
       if (!message || message.type !== 'QUEWAR_GAS_RESPONSE' || typeof message.id !== 'string') return;
       const request = pending.get(message.id);
       if (!request) return;
@@ -103,7 +117,7 @@
           pending.set(id, { resolve, reject, timer });
 
           try {
-            frame.contentWindow.postMessage({ type: 'QUEWAR_GAS_CALL', id, method, args }, bridgeOrigin);
+            bridgeWindow.postMessage({ type: 'QUEWAR_GAS_CALL', id, method, args }, bridgeOrigin);
           } catch (error) {
             clearTimeout(timer);
             pending.delete(id);
