@@ -4,6 +4,12 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Quewar Outdoors · Calculadora de Costos, Pedidos y Finanzas</title>
+  <script src="./js/config.js"></script>
+  <script>
+    if (new URLSearchParams(window.location.search).get('demo') !== '1') {
+      window.location.replace(window.QUEWAR_CONFIG.gasWebAppUrl);
+    }
+  </script>
   <link rel="icon" href="./img/logo-mark.svg" type="image/svg+xml">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -201,7 +207,6 @@
 
 <div id="toast" role="status" aria-live="polite"></div>
 
-<script src="./js/config.js"></script>
 <script src="./js/app.js"></script>
 </body>
 </html>
