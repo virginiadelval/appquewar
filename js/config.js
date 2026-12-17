@@ -1,3 +1,3 @@
 window.QUEWAR_CONFIG = Object.freeze({
-  gasWebAppUrl: 'https://script.google.com/macros/s/AKfycbzvtU2c63R8EUbeXMTdX9YqnEDpvVN8cuRdQRMaMlOq8M7rmqL8AmYCwHeDq43Hy2Fr/exec'
+  gasWebAppUrl: 'https://script.google.com/macros/s/AKfycbz_UaRPgeqf6EqH_J_Ld9mYqBs14QNmpoPRXSBvKTsYG4Hv_iYpGW7nrlvBeTDvpLB3/exec'
 });
