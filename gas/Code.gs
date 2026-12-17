@@ -4,12 +4,6 @@
  */
 
 const DB_FILE_NAME = 'quewar_calculadora_db.json';
-const ORDERS_SPREADSHEET_ID = '1NAI7j9nbk-i5hsnoIIt64d6G4RM85TWHtND4skD_Sg4';
-const ORDERS_SHEET_NAME = 'Pedidos';
-const ORDER_DETAILS_SHEET_NAME = 'DetallePedidos';
-const ORDERS_MIGRATED_PROPERTY = 'ORDERS_SHEETS_MIGRATED';
-const ORDER_HEADERS = ['id', 'fechaCreacion', 'fechaEntrega', 'cliente', 'whatsapp', 'envio', 'adelanto', 'total', 'estado', 'notas', 'creadoPor'];
-const ORDER_DETAIL_HEADERS = ['pedidoId', 'productoId', 'producto', 'cantidad', 'precioUnitario', 'colorNotas', 'subtotal'];
 const DRIVE_FOLDER_ID_PROPERTY = 'DRIVE_FOLDER_ID';
 const USERS_SPREADSHEET_ID_PROPERTY = 'USERS_SPREADSHEET_ID';
 const ADMIN_SETUP_KEY_PROPERTY = 'ADMIN_SETUP_KEY';
@@ -18,6 +12,7 @@ const PASSWORD_HASH_ITERATIONS = 60000;
 const SESSION_TTL_SECONDS = 21600;
 const USER_ROLES = { ADMIN: 'admin', ORDERS: 'pedidos' };
 const USER_HEADERS = ['id', 'nombre', 'apellido', 'email', 'salt', 'passwordHash', 'rol', 'activo', 'creado'];
+const GITHUB_PAGES_URL = 'https://virginiadelval.github.io/appquewar/';
 
 function doGet(e) {
   if (e && e.parameter && e.parameter.bridge === '1') {
@@ -26,12 +21,11 @@ function doGet(e) {
       .setXFrameOptionsMode(HtmlService.XFrameOptionsMode.ALLOWALL);
   }
 
-  return HtmlService.createTemplateFromFile('Index').evaluate()
-    .setTitle('Quewar Outdoors · Calculadora de Costos, Pedidos y Finanzas');
-}
-
-function include(filename) {
-  return HtmlService.createHtmlOutputFromFile(filename).getContent();
+  return HtmlService.createHtmlOutput(
+    '<!doctype html><html lang="es"><meta charset="UTF-8"><title>Quewar</title>' +
+    '<p>Este proyecto conecta la aplicación con Google Drive.</p>' +
+    '<p><a href="' + GITHUB_PAGES_URL + '">Abrir Quewar</a></p></html>'
+  ).setTitle('Quewar · Backend privado');
 }
 
 function getTargetFolder_() {
@@ -40,143 +34,6 @@ function getTargetFolder_() {
     throw new Error('Falta configurar DRIVE_FOLDER_ID en las propiedades del script.');
   }
   return DriveApp.getFolderById(folderId);
-}
-
-function getOrdersSheets_() {
-  var spreadsheet = SpreadsheetApp.openById(ORDERS_SPREADSHEET_ID);
-  var ordersSheet = spreadsheet.getSheetByName(ORDERS_SHEET_NAME) || spreadsheet.insertSheet(ORDERS_SHEET_NAME);
-  var detailsSheet = spreadsheet.getSheetByName(ORDER_DETAILS_SHEET_NAME) || spreadsheet.insertSheet(ORDER_DETAILS_SHEET_NAME);
-  ensureSheetHeaders_(ordersSheet, ORDER_HEADERS);
-  ensureSheetHeaders_(detailsSheet, ORDER_DETAIL_HEADERS);
-  return { spreadsheet: spreadsheet, orders: ordersSheet, details: detailsSheet };
-}
-
-function ensureSheetHeaders_(sheet, expectedHeaders) {
-  if (sheet.getLastRow() === 0) {
-    sheet.getRange(1, 1, 1, expectedHeaders.length).setValues([expectedHeaders]);
-    sheet.setFrozenRows(1);
-    return;
-  }
-  var headers = sheet.getRange(1, 1, 1, expectedHeaders.length).getValues()[0];
-  if (expectedHeaders.some(function (header, index) { return headers[index] !== header; })) {
-    throw new Error('Los encabezados de la pestaña ' + sheet.getName() + ' no coinciden con el esquema de Quewar; no se modificaron los datos.');
-  }
-}
-
-function spreadsheetText_(value) {
-  var text = String(value == null ? '' : value);
-  return /^[=+\-@]/.test(text) ? "'" + text : text;
-}
-
-function spreadsheetDate_(value, timezone) {
-  if (value instanceof Date && !isNaN(value.getTime())) {
-    return Utilities.formatDate(value, timezone, 'yyyy-MM-dd');
-  }
-  return String(value || '').trim();
-}
-
-function readOrdersFromSheets_(sheets) {
-  var ordersSheet = sheets.orders;
-  var detailsSheet = sheets.details;
-  var itemMap = {};
-  var timezone = sheets.spreadsheet.getSpreadsheetTimeZone();
-
-  if (detailsSheet.getLastRow() > 1) {
-    detailsSheet.getRange(2, 1, detailsSheet.getLastRow() - 1, ORDER_DETAIL_HEADERS.length).getValues()
-      .forEach(function (row) {
-        var orderId = String(row[0] || '');
-        if (!orderId) return;
-        if (!itemMap[orderId]) itemMap[orderId] = [];
-        itemMap[orderId].push({
-          productId: String(row[1] || ''),
-          name: String(row[2] || ''),
-          qty: Math.max(0, Number(row[3] || 0)),
-          unitPrice: Math.max(0, Number(row[4] || 0)),
-          colorNota: String(row[5] || '')
-        });
-      });
-  }
-
-  if (ordersSheet.getLastRow() < 2) return [];
-  return ordersSheet.getRange(2, 1, ordersSheet.getLastRow() - 1, ORDER_HEADERS.length).getValues()
-    .filter(function (row) { return String(row[0] || '') !== ''; })
-    .map(function (row) {
-      return {
-        id: String(row[0]),
-        createdAt: spreadsheetDate_(row[1], timezone),
-        fechaEntrega: spreadsheetDate_(row[2], timezone),
-        cliente: String(row[3] || ''),
-        whatsapp: String(row[4] || ''),
-        envio: Math.max(0, Number(row[5] || 0)),
-        adelanto: Math.max(0, Number(row[6] || 0)),
-        total: Math.max(0, Number(row[7] || 0)),
-        status: row[8] === 'entregado' || row[8] === 'en_proceso' ? row[8] : 'pendiente',
-        notas: String(row[9] || ''),
-        createdBy: String(row[10] || ''),
-        items: itemMap[String(row[0])] || []
-      };
-    });
-}
-
-function writeOrdersToSheets_(sheets, orders, actorEmail) {
-  var orderRows = [];
-  var detailRows = [];
-  orders.forEach(function (order) {
-    var orderId = spreadsheetText_(order.id);
-    orderRows.push([
-      orderId,
-      spreadsheetText_(order.createdAt || ''),
-      spreadsheetText_(order.fechaEntrega || ''),
-      spreadsheetText_(order.cliente || ''),
-      spreadsheetText_(order.whatsapp || ''),
-      Math.max(0, Number(order.envio || 0)),
-      Math.max(0, Number(order.adelanto || 0)),
-      Math.max(0, Number(order.total || 0)),
-      order.status === 'entregado' || order.status === 'en_proceso' ? order.status : 'pendiente',
-      spreadsheetText_(order.notas || ''),
-      spreadsheetText_(order.createdBy || actorEmail || '')
-    ]);
-    (Array.isArray(order.items) ? order.items : []).forEach(function (item) {
-      var quantity = Math.max(0, Number(item.qty || 0));
-      var unitPrice = Math.max(0, Number(item.unitPrice || 0));
-      detailRows.push([
-        orderId,
-        spreadsheetText_(item.productId || ''),
-        spreadsheetText_(item.name || ''),
-        quantity,
-        unitPrice,
-        spreadsheetText_(item.colorNota || ''),
-        quantity * unitPrice
-      ]);
-    });
-  });
-
-  sheets.details.clearContents();
-  sheets.details.getRange(1, 1, 1, ORDER_DETAIL_HEADERS.length).setValues([ORDER_DETAIL_HEADERS]);
-  sheets.details.setFrozenRows(1);
-  if (detailRows.length) {
-    sheets.details.getRange(2, 1, detailRows.length, ORDER_DETAIL_HEADERS.length).setValues(detailRows);
-  }
-
-  sheets.orders.clearContents();
-  sheets.orders.getRange(1, 1, 1, ORDER_HEADERS.length).setValues([ORDER_HEADERS]);
-  sheets.orders.setFrozenRows(1);
-  if (orderRows.length) {
-    sheets.orders.getRange(2, 1, orderRows.length, ORDER_HEADERS.length).setValues(orderRows);
-  }
-}
-
-function loadOrdersWithMigration_(sheets, legacyOrders) {
-  var properties = PropertiesService.getScriptProperties();
-  var orders = readOrdersFromSheets_(sheets);
-  if (properties.getProperty(ORDERS_MIGRATED_PROPERTY) !== 'true') {
-    if (orders.length === 0 && Array.isArray(legacyOrders) && legacyOrders.length) {
-      writeOrdersToSheets_(sheets, legacyOrders, '');
-      orders = readOrdersFromSheets_(sheets);
-    }
-    properties.setProperty(ORDERS_MIGRATED_PROPERTY, 'true');
-  }
-  return orders;
 }
 
 function getUsersSheet_(createIfMissing) {
@@ -523,10 +380,11 @@ function normalizeStateData_(rawObj) {
 }
 
 /**
- * Carga el estado de gestión desde Drive y los pedidos desde Google Sheets.
+ * Carga la base de datos JSON desde la carpeta configurada de Google Drive.
  */
-function loadAppState() {
+function loadAppState(token) {
   try {
+    var user = requireSession_(token);
     var folder = getTargetFolder_();
     var files = folder.getFilesByName(DB_FILE_NAME);
     var data = null;
@@ -548,14 +406,6 @@ function loadAppState() {
       if (data) data.revision = revision;
     }
 
-    var orderSheets = getOrdersSheets_();
-    var orders = loadOrdersWithMigration_(orderSheets, data ? data.orders : []);
-    if (data) {
-      data.orders = orders;
-    } else if (orders.length) {
-      data = normalizeStateData_({ orders: orders });
-    }
-
     if (user.role === USER_ROLES.ORDERS && data) {
       data = ordersOnlyState_(data);
     }
@@ -566,9 +416,9 @@ function loadAppState() {
       data: data,
       revision: revision,
       updatedAt: updatedAt,
-      fileUrl: fileUrl,
-      folderName: folder.getName(),
-      folderUrl: folder.getUrl()
+      fileUrl: user.role === USER_ROLES.ADMIN ? fileUrl : null,
+      folderName: user.role === USER_ROLES.ADMIN ? folder.getName() : null,
+      folderUrl: user.role === USER_ROLES.ADMIN ? folder.getUrl() : null
     };
   } catch (err) {
     return {
@@ -604,14 +454,16 @@ function ordersOnlyState_(data) {
 }
 
 /**
- * Guarda pedidos en las pestañas Pedidos/DetallePedidos y el resto del estado en Drive.
+ * Guarda todo el estado de la aplicación (incluyendo Stock, Pedidos con estado e Insumos)
+ * en quewar_calculadora_db.json dentro de Google Drive.
  */
-function saveAppState(stateObj, expectedRevision) {
+function saveAppState(token, stateObj, expectedRevision) {
   var lock = LockService.getScriptLock();
   if (!lock.tryLock(10000)) {
     return { ok: false, error: 'La base está ocupada. Intenta guardar nuevamente.' };
   }
   try {
+    var user = requireSession_(token);
     var folder = getTargetFolder_();
     var fileIterator = folder.getFilesByName(DB_FILE_NAME);
     var file = fileIterator.hasNext() ? fileIterator.next() : null;
@@ -634,15 +486,23 @@ function saveAppState(stateObj, expectedRevision) {
       };
     }
 
-    var cleanState = normalizeStateData_(stateObj);
-    if (!cleanState) throw new Error('Los datos recibidos no son válidos.');
-
-    writeOrdersToSheets_(getOrdersSheets_(), cleanState.orders, 'public');
-    PropertiesService.getScriptProperties().setProperty(ORDERS_MIGRATED_PROPERTY, 'true');
+    var cleanState;
+    if (user.role === USER_ROLES.ADMIN) {
+      cleanState = normalizeStateData_(stateObj);
+      if (!cleanState) throw new Error('Los datos recibidos no son válidos.');
+    } else {
+      if (!stateObj || !Array.isArray(stateObj.orders)) {
+        throw new Error('Los datos de pedidos no son válidos.');
+      }
+      if (!existingState) throw new Error('Un administrador debe inicializar primero la base de datos.');
+      cleanState = existingState;
+      var orderState = normalizeStateData_({ orders: stateObj.orders });
+      if (!cleanState || !orderState) throw new Error('No se pudieron validar los pedidos.');
+      cleanState.orders = orderState.orders;
+    }
 
     cleanState.revision = Utilities.getUuid();
-    var persistedState = Object.assign({}, cleanState, { orders: [] });
-    var jsonText = JSON.stringify(persistedState, null, 2);
+    var jsonText = JSON.stringify(cleanState, null, 2);
 
     if (file) {
       file.setContent(jsonText);
@@ -654,8 +514,8 @@ function saveAppState(stateObj, expectedRevision) {
       ok: true,
       savedAt: new Date().toISOString(),
       revision: cleanState.revision,
-      fileUrl: file.getUrl(),
-      folderUrl: folder.getUrl()
+      fileUrl: user.role === USER_ROLES.ADMIN ? file.getUrl() : null,
+      folderUrl: user.role === USER_ROLES.ADMIN ? folder.getUrl() : null
     };
   } catch (err) {
     return {
@@ -670,8 +530,9 @@ function saveAppState(stateObj, expectedRevision) {
 /**
  * Exporta una copia de respaldo portable (QUEWAR1:...) dentro de la carpeta de Drive.
  */
-function exportBackupToDrive(backupText, filename) {
+function exportBackupToDrive(token, backupText, filename) {
   try {
+    requireRole_(token, USER_ROLES.ADMIN);
     var folder = getTargetFolder_();
     var safeName = filename || ('respaldo-quewar-' + Utilities.formatDate(new Date(), 'America/Argentina/Salta', 'yyyy-MM-dd_HHmm') + '.txt');
     var file = folder.createFile(safeName, backupText, MimeType.PLAIN_TEXT);
@@ -691,8 +552,9 @@ function exportBackupToDrive(backupText, filename) {
 /**
  * Exporta un CSV (pedidos/finanzas/costos) directamente a la carpeta de Drive.
  */
-function exportCsvToDrive(csvContent) {
+function exportCsvToDrive(token, csvContent) {
   try {
+    requireRole_(token, USER_ROLES.ADMIN);
     if (typeof csvContent !== 'string') throw new Error('El contenido CSV no es válido.');
     var folder = getTargetFolder_();
     var safeName = 'quewar-reporte-' + Utilities.formatDate(new Date(), 'America/Argentina/Salta', 'yyyy-MM-dd') + '.csv';

@@ -11,9 +11,48 @@
     }
   </script>
   <link rel="icon" href="./img/logo-mark.svg" type="image/svg+xml">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Dela+Gothic+One&family=Montserrat:wght@400;500;600;700;800&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="./css/styles.css">
 </head>
-<body>
+<body class="auth-locked">
+
+<section id="authScreen" class="auth-screen" aria-labelledby="authTitle">
+  <div class="auth-card">
+    <img class="auth-logo" src="./img/logo-mark.svg" alt="">
+    <p class="auth-eyebrow">QUEWAR OUTDOORS</p>
+    <h1 id="authTitle">Ingreso al sistema</h1>
+    <p class="auth-description">Acceso privado para el equipo Quewar.</p>
+    <div id="authError" class="auth-error" role="alert" hidden></div>
+    <div id="authLoading" class="auth-loading" role="status">Comprobando acceso seguro...</div>
+
+    <form id="authLoginForm" class="auth-form" hidden>
+      <label class="lbl" for="loginEmail">Correo electrónico</label>
+      <input id="loginEmail" type="email" autocomplete="username" required>
+      <label class="lbl" for="loginPassword">Clave</label>
+      <input id="loginPassword" type="password" autocomplete="current-password" required>
+      <button class="btn red" type="submit">Ingresar</button>
+      <p class="auth-description">Las cuentas nuevas las crea el administrador. Para solicitar acceso, contáctalo.</p>
+    </form>
+
+    <form id="authSetupForm" class="auth-form" hidden>
+      <p class="auth-setup-note">Crea la primera cuenta administradora. Necesitas la clave de configuración de un solo uso guardada en Apps Script.</p>
+      <label class="lbl" for="setupKey">Clave de configuración</label>
+      <input id="setupKey" type="password" autocomplete="off" required>
+      <label class="lbl" for="setupFirstName">Nombre</label>
+      <input id="setupFirstName" type="text" autocomplete="given-name" maxlength="80" required>
+      <label class="lbl" for="setupLastName">Apellido</label>
+      <input id="setupLastName" type="text" autocomplete="family-name" maxlength="80" required>
+      <label class="lbl" for="setupEmail">Correo electrónico</label>
+      <input id="setupEmail" type="email" autocomplete="email" required>
+      <label class="lbl" for="setupPassword">Clave (mínimo 12 caracteres)</label>
+      <input id="setupPassword" type="password" autocomplete="new-password" minlength="12" required>
+      <button class="btn red" type="submit">Crear administrador</button>
+    </form>
+  </div>
+</section>
+
 <header class="topbar">
   <div class="topbar-inner">
     <div class="brand-left">
