@@ -8,19 +8,14 @@
   const DEMO_MODE = new URLSearchParams(window.location.search).get('demo') === '1';
   const IS_APPS_SCRIPT = (typeof google !== 'undefined' && google.script && google.script.run);
   const GAS_METHODS = new Set([
-    'getAuthStatus', 'setupFirstAdmin', 'login', 'getCurrentUser', 'logout',
-    'listUsers', 'setUserActive', 'createUser', 'loadAppState', 'saveAppState',
-    'exportBackupToDrive', 'exportCsvToDrive'
-  ]);
-  const AUTH_REQUIRED_METHODS = new Set([
-    'logout', 'listUsers', 'setUserActive', 'createUser', 'loadAppState', 'saveAppState',
+    'loadAppState', 'saveAppState',
     'exportBackupToDrive', 'exportCsvToDrive'
   ]);
   const ORDER_USER_TABS = new Set(['pedidos', 'calendario', 'mis-pedidos']);
-  const gasBridge = DEMO_MODE ? null : createGasBridge();
-  const HAS_REMOTE_BACKEND = !DEMO_MODE && (IS_APPS_SCRIPT || gasBridge.configured);
+  const gasBridge = DEMO_MODE || IS_APPS_SCRIPT ? null : createGasBridge();
+  const HAS_REMOTE_BACKEND = !DEMO_MODE && (IS_APPS_SCRIPT || (gasBridge && gasBridge.configured));
   let authToken = '';
-  let currentUser = null;
+  let currentUser = { firstName: 'Quewar', lastName: '', role: 'admin', id: 'public' };
 
   function createGasBridge() {
     const config = window.QUEWAR_CONFIG || {};
@@ -138,10 +133,6 @@
   function callAppsScript(method, ...args) {
     if (DEMO_MODE) return Promise.reject(new Error('Apps Script está deshabilitado en el modo demostración.'));
     if (!GAS_METHODS.has(method)) return Promise.reject(new Error('Operación de Apps Script no permitida.'));
-    if (AUTH_REQUIRED_METHODS.has(method)) {
-      if (!authToken) return Promise.reject(new Error('Inicia sesión para continuar.'));
-      args.unshift(authToken);
-    }
 
     if (IS_APPS_SCRIPT) {
       return new Promise((resolve, reject) => {
@@ -2191,12 +2182,12 @@
       return;
     }
 
-    if (!HAS_REMOTE_BACKEND || !authToken) {
-      updateSyncPill('err', '⚠️ Inicia sesión para guardar');
+    if (!HAS_REMOTE_BACKEND) {
+      updateSyncPill('err', '⚠️ Configura Apps Script');
       return;
     }
 
-    updateSyncPill('saving', '⏳ Guardando en Drive...');
+    updateSyncPill('saving', '⏳ Guardando en Drive y Sheets...');
     clearTimeout(saveTimer);
     if (saveInProgress) {
       saveQueued = true;
@@ -2215,7 +2206,7 @@
         ui.lastSavedAt = new Date();
         const hh = String(ui.lastSavedAt.getHours()).padStart(2, '0');
         const mm = String(ui.lastSavedAt.getMinutes()).padStart(2, '0');
-        updateSyncPill('ok', `☁️ Drive OK (${hh}:${mm})`);
+        updateSyncPill('ok', `☁️ Drive + Sheets OK (${hh}:${mm})`);
       } catch (error) {
         console.error('Error al guardar en Drive:', error);
         updateSyncPill('err', '⚠️ Error Drive');
@@ -2262,18 +2253,18 @@
       throw new Error('Configura primero la conexión segura con Apps Script.');
     }
 
-    updateSyncPill('saving', '⏳ Leyendo Drive...');
+    updateSyncPill('saving', '⏳ Leyendo Drive y Sheets...');
     let response = await callAppsScript('loadAppState');
     if (!response || !response.ok) {
       throw new Error(response && response.error ? response.error : 'No se pudo leer la base de datos de Drive.');
     }
 
     ui.stateRevision = response.revision || '';
-    if (response.folderUrl && currentUser.role === 'admin') ui.driveFolderUrl = response.folderUrl;
+    if (response.folderUrl) ui.driveFolderUrl = response.folderUrl;
     if (response.exists && response.data) {
       state = mergeDefaults(response.data, currentUser.role);
       localStorage.removeItem(LOCAL_STORAGE_KEY);
-    } else if (currentUser.role === 'admin') {
+    } else {
       let legacyState = null;
       try {
         const cached = localStorage.getItem(LOCAL_STORAGE_KEY);
@@ -2291,13 +2282,11 @@
       }
       ui.stateRevision = response.revision || '';
       localStorage.removeItem(LOCAL_STORAGE_KEY);
-    } else {
-      throw new Error('Un administrador debe iniciar sesión primero para crear la base de datos.');
     }
 
     syncCheckedPending();
     renderAll();
-    updateSyncPill('ok', '☁️ Drive conectado');
+    updateSyncPill('ok', '☁️ Drive + Sheets conectados');
   }
 
   function mergeDefaults(loaded, role = currentUser && currentUser.role) {
@@ -2379,7 +2368,6 @@
   });
 
   function switchTab(tab) {
-    if (!currentUser || (currentUser.role === 'pedidos' && !ORDER_USER_TABS.has(tab))) return;
     ui.activeTab = tab;
     const subEl = document.getElementById('activeSectionSub');
     if (subEl && SECTION_LABELS[tab]) {
@@ -2408,7 +2396,6 @@
   }
 
   function renderTab(tab) {
-    if (!currentUser || (currentUser.role === 'pedidos' && !ORDER_USER_TABS.has(tab))) return;
     if (tab === 'pedidos') renderPedidos();
     else if (tab === 'calendario') renderCalendario();
     else if (tab === 'mis-pedidos') renderMisPedidos();
@@ -4672,5 +4659,17 @@
   document.getElementById('btnDrive').addEventListener('click', openDriveModal);
 
   // Boot
-  initializeAuthentication();
+  if (DEMO_MODE) {
+    enterDemoApp();
+  } else {
+    currentUser = { firstName: 'Quewar', lastName: '', role: 'admin', id: 'public' };
+    document.getElementById('userProfile')?.setAttribute('hidden', '');
+    document.getElementById('btnManageUsers')?.setAttribute('hidden', '');
+    document.getElementById('authScreen')?.setAttribute('hidden', '');
+    document.body.classList.remove('auth-locked');
+    loadInitialState().catch(error => {
+      console.error('No se pudo cargar el estado:', error);
+      showToast(error.message || 'No se pudo cargar los datos.');
+    });
+  }
 })();
