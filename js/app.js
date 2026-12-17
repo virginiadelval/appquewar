@@ -9,11 +9,11 @@
   const IS_APPS_SCRIPT = (typeof google !== 'undefined' && google.script && google.script.run);
   const GAS_METHODS = new Set([
     'getAuthStatus', 'setupFirstAdmin', 'login', 'getCurrentUser', 'logout',
-    'listUsers', 'createUser', 'loadAppState', 'saveAppState',
+    'listUsers', 'setUserActive', 'createUser', 'loadAppState', 'saveAppState',
     'exportBackupToDrive', 'exportCsvToDrive'
   ]);
   const AUTH_REQUIRED_METHODS = new Set([
-    'logout', 'listUsers', 'createUser', 'loadAppState', 'saveAppState',
+    'logout', 'listUsers', 'setUserActive', 'createUser', 'loadAppState', 'saveAppState',
     'exportBackupToDrive', 'exportCsvToDrive'
   ]);
   const ORDER_USER_TABS = new Set(['pedidos', 'calendario', 'mis-pedidos']);
@@ -3584,7 +3584,8 @@
     document.getElementById('oTotVal').textContent = fmtMoney(t.total);
     document.getElementById('oDepVal').textContent = fmtMoney(t.adelanto);
     document.getElementById('oBalVal').textContent = fmtMoney(t.saldo);
-    document.getElementById('oCostVal').textContent = fmtMoney(t.insumosEst);
+    const costValue = document.getElementById('oCostVal');
+    if (costValue) costValue.textContent = fmtMoney(t.insumosEst);
     document.getElementById('oWaMsg').value = buildWhatsAppText(ui.draftOrder);
   }
 
@@ -4467,12 +4468,39 @@
     list.textContent = 'Cargando usuarios...';
     try {
       const response = await callAppsScript('listUsers');
-      list.innerHTML = (response.users || []).map(user => `
+      const users = response.users || [];
+      list.innerHTML = users.map(user => `
         <div class="user-list-item">
           <div><strong>${escHtml(user.firstName)} ${escHtml(user.lastName)}</strong><small>${escHtml(user.email)}</small></div>
-          <span class="badge">${user.role === 'admin' ? 'Administrador' : 'Gestión de pedidos'}</span>
+          <div style="display:flex;align-items:center;gap:8px;flex-shrink:0;">
+            <span class="badge ${user.active ? 'forest' : 'red'}">${user.role === 'admin' ? 'Administrador' : 'Gestión de pedidos'} · ${user.active ? 'Activo' : 'Inactivo'}</span>
+            <button type="button" class="btn sec sm" data-user-id="${escHtml(user.id)}" data-user-active="${user.active ? 'true' : 'false'}" ${user.id === currentUser.id && user.active ? 'disabled title="No puedes desactivar tu propia cuenta"' : ''}>
+              ${user.active ? 'Desactivar' : 'Activar'}
+            </button>
+          </div>
         </div>
       `).join('') || '<p>No hay usuarios registrados.</p>';
+
+      list.querySelectorAll('[data-user-id]').forEach(button => {
+        button.addEventListener('click', async () => {
+          const user = users.find(item => item.id === button.dataset.userId);
+          if (!user) return;
+          const active = button.dataset.userActive !== 'true';
+          const action = active ? 'activar' : 'desactivar';
+          if (!confirm(`¿Quieres ${action} la cuenta de ${user.firstName} ${user.lastName}?`)) return;
+
+          button.disabled = true;
+          try {
+            await callAppsScript('setUserActive', user.id, active);
+            await renderUsersList();
+            showToast(`Cuenta ${active ? 'activada' : 'desactivada'} correctamente.`);
+          } catch (error) {
+            console.error('Error al actualizar el estado del usuario:', error);
+            showToast(error.message || 'No se pudo actualizar el usuario.');
+            button.disabled = false;
+          }
+        });
+      });
     } catch (error) {
       console.error('Error al cargar usuarios:', error);
       list.textContent = error.message || 'No se pudo cargar la lista de usuarios.';
